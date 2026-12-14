@@ -261,6 +261,11 @@ def main():
         ["tf", "peak_name"]
     )
 
+    # ChromVAR reads peak positions against the full peaks.csv, but peaks with no counts
+    # in the paired cells were dropped above, so map positions back to the full list.
+    full_position = peak_df.index.get_indexer(peak_names)
+    assert (full_position >= 0).all()
+
     # Initialize arrays for binding scores and peaks
     tf_binding_scores = np.zeros((tfs.shape[0], peak_names.shape[0]))
     tf_peaks = {}
@@ -294,11 +299,10 @@ def main():
         tf_binding_scores[i, :] = binding_scores
         if args.mode == "spearman.include_repress":
             abs_scores = np.abs(binding_scores)
-            tf_peaks[tf] = np.where(abs_scores > np.percentile(abs_scores, 95))[0]
+            selected = np.where(abs_scores > np.percentile(abs_scores, 95))[0]
         else:
-            tf_peaks[tf] = np.where(binding_scores > np.percentile(binding_scores, 95))[
-                0
-            ]
+            selected = np.where(binding_scores > np.percentile(binding_scores, 95))[0]
+        tf_peaks[tf] = full_position[selected]
 
     # Save results to files
     pd.DataFrame(tf_binding_scores, index=tfs, columns=new_peaks_df.peak_name).to_csv(

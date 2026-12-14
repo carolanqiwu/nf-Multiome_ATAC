@@ -57,7 +57,19 @@ option_list <- list(
     make_option(c("-o", "--output_dir"), type="character", default=".",
                 help="Output directory", metavar="PATH"),
     make_option(c("-m", "--pathToMacs"), type="character", default=NULL,
-                help="Path to Macs", metavar="PATH")
+                help="Path to Macs", metavar="PATH"),
+    make_option("--min_tss", type="double", default=9,
+                help="Minimum TSS enrichment [default %default]"),
+    make_option("--min_frags", type="double", default=NULL,
+                help="Minimum fragments [default 2000; 5000 for RU581_LN]"),
+    make_option("--max_nucleosome_signal", type="double", default=Inf,
+                help="Keep cells with nDiFrags / nMonoFrags below this (Signac definition) [default no filter]"),
+    make_option("--remove_doublets", type="logical", default=FALSE,
+                help="Run addDoubletScores and filterDoublets [default %default]"),
+    make_option("--intersect_rna", type="logical", default=TRUE,
+                help="Keep only cells present in the RNA h5ad [default %default]"),
+    make_option("--cellranger_atac_h5ad", type="character", default=NULL,
+                help="ATAC h5ad of Cell Ranger cells, used only to annotate the QC table", metavar="FILE")
 )
 
 opt_parser <- OptionParser(option_list=option_list)
@@ -70,8 +82,8 @@ if (is.null(opt$input_fragment) || is.null(opt$input_h5ad) || is.null(opt$sample
 }
 
 # Set filtering parameters
-filterTSS <- 9
-filterFrags <- ifelse(grepl('RU581_LN', opt$sample_name), 5000, 2000)
+filterTSS <- opt$min_tss
+filterFrags <- if (!is.null(opt$min_frags)) opt$min_frags else ifelse(grepl('RU581_LN', opt$sample_name), 5000, 2000)
 
 # Create Arrow files
 print("Creating Arrow files...")
@@ -86,6 +98,12 @@ ArrowFiles <- createArrowFiles(
     excludeChr = c('chrM')
 )
 
+# Doublet scores are written to the Arrow file, so this must precede ArchRProject()
+if (opt$remove_doublets) {
+    print("Adding doublet scores...")
+    addDoubletScores(input = ArrowFiles, outDir = paste0(opt$output_dir, "_doublets"))
+}
+
 # Create ArchR project
 print("Creating ArchR project...")
 proj_name <- opt$output_dir
@@ -98,12 +116,43 @@ proj <- ArchRProject(
     copyArrows = TRUE
 )
 
-# Load RNA data and subset cells
-print("Reading RNA data and subsetting cells...")
-adata <- read_h5ad(opt$input_h5ad)
-multiome_cells <- paste0(opt$sample_name, "#", rownames(adata))
-multiome_cells <- intersect(multiome_cells, getCellNames(proj))
-proj <- subsetArchRProject(proj, multiome_cells, proj_name, force=TRUE)
+# Cell filters. Every cell passing the TSS and fragment cutoffs stays in the QC table.
+print("Filtering cells...")
+qc <- as.data.frame(getCellColData(proj))
+qc$nucleosome_signal <- qc$nDiFrags / qc$nMonoFrags
+qc$pass_nucleosome <- qc$nucleosome_signal < opt$max_nucleosome_signal
+cells <- rownames(qc)[which(qc$pass_nucleosome)]
+if (opt$remove_doublets) {
+    cells <- getCellNames(filterDoublets(proj[cells, ]))
+}
+qc$pass_doublet <- ifelse(qc$pass_nucleosome, rownames(qc) %in% cells, NA)
+if (opt$intersect_rna) {
+    rna_cells <- paste0(opt$sample_name, "#", rownames(read_h5ad(opt$input_h5ad)))
+    cells <- intersect(rna_cells, cells)
+}
+qc$pass_atac <- rownames(qc) %in% cells
+if (!is.null(opt$cellranger_atac_h5ad)) {
+    cr_cells <- paste0(opt$sample_name, "#", rownames(read_h5ad(opt$cellranger_atac_h5ad, backed = "r")))
+    qc$cellranger_cell <- rownames(qc) %in% cr_cells
+}
+proj <- subsetArchRProject(proj, cells, proj_name, force=TRUE)
+
+# Written after subsetting, which recreates the project directory
+write.csv(cbind(cell = rownames(qc), qc), file.path(proj_name, "cell_qc.csv"), quote=FALSE, row.names=FALSE)
+filter_summary <- data.frame(
+    sample = opt$sample_name,
+    min_tss = filterTSS,
+    min_frags = filterFrags,
+    pass_tss_frags = nrow(qc),
+    pass_nucleosome = sum(qc$pass_nucleosome, na.rm = TRUE),
+    pass_doublet = sum(qc$pass_doublet, na.rm = TRUE),
+    pass_atac = sum(qc$pass_atac),
+    pass_atac_frags_2000 = sum(qc$pass_atac & qc$nFrags >= 2000),
+    pass_atac_frags_3000 = sum(qc$pass_atac & qc$nFrags >= 3000),
+    pass_atac_not_cellranger_cell = if ("cellranger_cell" %in% names(qc)) sum(qc$pass_atac & !qc$cellranger_cell) else NA
+)
+write.csv(filter_summary, file.path(proj_name, "filter_summary.csv"), quote=FALSE, row.names=FALSE)
+print(t(filter_summary))
 
 # Perform dimensionality reduction and clustering
 print("Performing dimensionality reduction and clustering...")
@@ -159,6 +208,12 @@ reordered_features <- lapply(chr_order, function(chr) peaks[seqnames(peaks) == c
 reordered_features <- Reduce("c", reordered_features)
 names(reordered_features) <- sprintf("Peak%d", seq_along(reordered_features))
 counts <- assays(peak.counts)[['PeakMatrix']]
+# peaks.csv and the rows of counts.mtx must be in the same order
+peak_id <- function(gr) paste0(seqnames(gr), ":", start(gr), "-", end(gr))
+row_order <- match(peak_id(reordered_features), peak_id(rowRanges(peak.counts)))
+stopifnot(length(row_order) == nrow(counts), !anyNA(row_order), !anyDuplicated(row_order))
+print(paste("Peak matrix already in peaks.csv order:", identical(row_order, seq_len(nrow(counts)))))
+counts <- counts[row_order, ]
 writeMM(counts, file.path(peak_counts_dir, "counts.mtx"))
 write.csv(colnames(peak.counts), file.path(peak_counts_dir, "cells.csv"), quote=FALSE, row.names=FALSE)
 write.csv(as.data.frame(reordered_features), file.path(peak_counts_dir, "peaks.csv"), quote=FALSE, row.names=FALSE)
