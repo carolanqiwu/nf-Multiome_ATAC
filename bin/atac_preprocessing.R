@@ -101,7 +101,17 @@ ArrowFiles <- createArrowFiles(
 # Doublet scores are written to the Arrow file, so this must precede ArchRProject()
 if (opt$remove_doublets) {
     print("Adding doublet scores...")
-    addDoubletScores(input = ArrowFiles, outDir = paste0(opt$output_dir, "_doublets"))
+    # ArchR 1.0.1 bug: .addDoubScores does `proj <- res[[1]]`, but addIterativeLSI returns
+    # an ArchRProject, which has no [[ ]], so it always fails. Replace that line at run time.
+    dbl_fun <- getFromNamespace(".addDoubScores", "ArchR")
+    buggy <- which(vapply(as.list(body(dbl_fun)), identical, logical(1), quote(proj <- res[[1]])))
+    if (length(buggy) == 1) {
+        body(dbl_fun)[[buggy]] <- quote(proj <- if (is(res, "ArchRProject")) res else res[[1]])
+        assignInNamespace(".addDoubScores", dbl_fun, ns = "ArchR")
+    }
+    doublet_dir <- paste0(opt$output_dir, "_doublets")
+    dir.create(doublet_dir, showWarnings = FALSE, recursive = TRUE)   # must exist beforehand
+    addDoubletScores(input = ArrowFiles, outDir = doublet_dir)
 }
 
 # Create ArchR project
