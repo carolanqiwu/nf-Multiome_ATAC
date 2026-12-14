@@ -54,9 +54,13 @@ workflow {
         ATAC_CHROMVAR(ATAC_INSILICOCHIP.out.name, ATAC_INSILICOCHIP.out.arrow_dir, ATAC_INSILICOCHIP.out.output_pkl, ATAC_INSILICOCHIP.out.rna_h5, ATAC_INSILICOCHIP.out.rna_h5ad)
 
         // Run Peak2Gene
-        ATAC_PEAK2GENE(ATAC_CHROMVAR.out.name, ATAC_CHROMVAR.out.out_dir, ATAC_CHROMVAR.out.rna_h5, ATAC_CHROMVAR.out.rna_h5ad)
+        // rna_h5 must contain gene intervals; params.peak2gene_rna_h5 overrides the samplesheet file (single-sample runs)
+        p2g_rna_h5 = params.peak2gene_rna_h5 ? Channel.value(params.peak2gene_rna_h5) : ATAC_CHROMVAR.out.rna_h5
+        ATAC_PEAK2GENE(ATAC_CHROMVAR.out.name, ATAC_CHROMVAR.out.out_dir, p2g_rna_h5, ATAC_CHROMVAR.out.rna_h5ad)
 
         // ATAC_GETMARKERS
-        ATAC_GETMARKERS(ATAC_PEAK2GENE.out.name, ATAC_PEAK2GENE.out.out_dir, ATAC_PEAK2GENE.out.rna_h5ad)
+        if (!params.skip_getmarkers) {
+            ATAC_GETMARKERS(ATAC_PEAK2GENE.out.name, ATAC_PEAK2GENE.out.out_dir, ATAC_PEAK2GENE.out.rna_h5ad)
+        }
     }
 }

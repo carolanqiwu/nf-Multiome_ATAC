@@ -70,6 +70,13 @@ rowRanges <- makeGRangesFromDataFrame(tmp2)
 # Create single cell experiment
 seRNA <- SummarizedExperiment(list(counts=t(rna_h5ad[,g2]$X)), rowRanges=rowRanges)
 
+# addGeneExpressionMatrix writes rows in input order but indexes gene names by genomic
+# position, so genes must be position-sorted or names are assigned to neighbouring genes.
+gene_order <- granges(rowRanges(seRNA))
+gene_order$row <- seq_along(gene_order)
+gene_order <- sort(sortSeqlevels(gene_order), ignore.strand = TRUE)
+seRNA <- seRNA[gene_order$row, ]
+
 inputFiles <- list.files(file.path(opt$atac_dir, 'ArrowFiles'), full.names=T)
 names(inputFiles) <- gsub('.arrow','',basename(inputFiles))
 

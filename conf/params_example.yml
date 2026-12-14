@@ -1,0 +1,17 @@
+# Example parameters for the ArchR path on Iris.
+samplesheet: "./samplesheet.csv"
+outdir: "./results"
+snapatac2: false                 # false = ArchR modules
+macs3: "/usersoftware/chanj3/ArchR/bin/macs3"
+chromvar:
+  python_path: "/usersoftware/chanj3/ArchR/bin/python"
+getmarker:
+  group: "leiden"                # column in the RNA h5ad obs
+skip_getmarkers: true            # true = skip the slow pairwise marker step
+# peak2gene_rna_h5: "/path/to/outs/filtered_feature_bc_matrix.h5"   # only for RNA h5 files without intervals
+mount: "/data1,/home,/usersoftware,/scratch"
+with_gpu: false
+maxForks: 2
+max_memory: "256.GB"
+max_cpus: 16
+max_time: "48.h"
