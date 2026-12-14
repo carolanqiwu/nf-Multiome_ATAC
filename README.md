@@ -57,6 +57,25 @@ Based on joechanlab/nf-Multiome_ATAC `1180dfa`.
 | `peak2gene_rna_h5` | `null` | 10x `.h5` with gene intervals, used by `ATAC_PEAK2GENE` in place of the samplesheet's `rna_h5` |
 | `skip_getmarkers` | `false` | Skip `ATAC_GETMARKERS`; no marker tables are written |
 
+### Filtering ATAC independently of RNA
+
+By default only cells that are also in the RNA h5ad are kept. For samples with good ATAC but poor RNA, set
+`intersect_rna: false` and pair the cells at the end. Defaults keep the original behavior.
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `min_tss` | `9` | Minimum ArchR TSS enrichment |
+| `min_frags` | `null` | Minimum fragments; `null` = 2,000 (5,000 for `RU581_LN`) |
+| `max_nucleosome_signal` | `null` | Keep cells with `nDiFrags / nMonoFrags` below this (Signac definition) |
+| `remove_doublets` | `false` | Run `addDoubletScores` and `filterDoublets` |
+| `intersect_rna` | `true` | Keep only cells in the RNA h5ad. `false` requires `skip_peak2gene: true` |
+| `skip_insilicochip` | `false` | Skip in silico ChIP. ChromVAR then needs `chromvar_cisbp: true` |
+| `chromvar_cisbp` | `false` | Also score CIS-BP motif matches, which need no RNA (`tf_score.ChromVAR.CISBP.tsv`) |
+| `skip_peak2gene` | `false` | Skip `ATAC_PEAK2GENE` and `ATAC_GETMARKERS` |
+| `pair_cells` | `false` | Last step: label cells `paired`, `RNA-only` or `ATAC-only` and write raw-count h5ads to `pair_cells/` |
+
+`cell_qc.csv` and `filter_summary.csv` in the ArchR project list the QC values and the cells left after each filter.
+
 ### Which Peak2Gene input to use
 
 - **RNA outputs from nf-scrnaseq `multiome-fix`:** nothing to set. `rna_h5` already has gene intervals, and
