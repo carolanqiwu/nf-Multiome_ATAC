@@ -14,6 +14,10 @@ set.seed(1)
 addArchRThreads(threads = 12)
 addArchRGenome('hg38')
 
+# After doublet scoring, ArchR's parallel workers could not reopen the Arrow file
+# ("H5Fopen: Unable to open file"). Only this job uses the file, so turn HDF5 locking off.
+rhdf5::h5disableFileLocking()
+
 get_overlaps <- function(peaks, motif_matches, tf) {
     # Input:
     #   peaks: GRanges object containing peak regions
